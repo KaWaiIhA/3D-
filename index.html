@@ -3,38 +3,379 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Valentine's Particle Card</title>
-    <link rel="stylesheet" href="css/style.css">
+    <title>Valentine's Particle Card - Working Version</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background: #000;
+        }
+        
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #video {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 200px;
+            height: 150px;
+            border: 2px solid #ff69b4;
+            border-radius: 10px;
+            transform: scaleX(-1);
+            z-index: 10;
+        }
+        
+        #instructions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #ff69b4;
+            font-size: 16px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            border: 1px solid #ff69b4;
+            z-index: 10;
+            max-width: 300px;
+        }
+        
+        #debug {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #0f0;
+            font-size: 12px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px;
+            border-radius: 5px;
+            z-index: 10;
+            font-family: monospace;
+        }
+        
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff69b4;
+            font-size: 24px;
+            text-align: center;
+            z-index: 100;
+        }
+        
+        .hidden {
+            display: none;
+        }
+
+        .spinner {
+            border: 4px solid rgba(255, 105, 180, 0.3);
+            border-top: 4px solid #ff69b4;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
 </head>
 <body>
     <div id="canvas-container"></div>
     
     <div id="loading">
-        <div class="loading-text">Loading hand tracking...</div>
-        <div class="loading-spinner"></div>
+        <div>Initializing...</div>
+        <div class="spinner"></div>
     </div>
     
     <div id="instructions">
-        <strong>🤏 Pinch fingers together</strong> to reveal the image<br>
-        <strong>✋ Open palm</strong> to disperse particles<br>
+        <strong>🤏 Pinch</strong> to reveal image<br>
+        <strong>✋ Open palm</strong> to scatter<br>
         <small>Press 1 or 2 to switch images</small>
     </div>
     
+    <div id="debug"></div>
+    
     <video id="video" autoplay playsinline></video>
     
-    <!-- Three.js -->
+    <!-- Load libraries -->
     <script src="https://cdn.jsdelivr.net/npm/three@0.152.0/build/three.min.js"></script>
-    
-    <!-- MediaPipe Hands -->
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
     
-    <!-- Our Scripts -->
-    <script src="js/config.js"></script>
-    <script src="js/scene.js"></script>
-    <script src="js/particles.js"></script>
-    <script src="js/imageLoader.js"></script>
-    <script src="js/handTracking.js"></script>
-    <script src="js/main.js"></script>
+    <script>
+        // Debug logging
+        const debugEl = document.getElementById('debug');
+        function debug(msg) {
+            console.log(msg);
+            debugEl.innerHTML += msg + '<br>';
+        }
+
+        debug('Starting initialization...');
+
+        // Configuration
+        const PARTICLE_COUNT = 50000;
+        const IMAGE_SIZE = 512;
+        
+        // Scene setup
+        debug('Creating scene...');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0a0a);
+        
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 300;
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+        
+        debug('Scene created ✓');
+
+        // Shaders
+        const vertexShader = `
+            attribute vec3 randomPosition;
+            attribute vec3 targetA;
+            attribute vec3 targetB;
+            attribute vec3 color;
+            
+            uniform float pinchStrength;
+            uniform float dispersionStrength;
+            uniform vec3 handCenter;
+            uniform float currentImage;
+            
+            varying vec3 vColor;
+            
+            void main() {
+                vColor = color;
+                vec3 currentTarget = mix(targetA, targetB, currentImage);
+                vec3 targetPosition = mix(randomPosition, currentTarget, pinchStrength);
+                vec3 toParticle = randomPosition - handCenter;
+                vec3 pushDirection = normalize(toParticle);
+                vec3 dispersedPosition = randomPosition + pushDirection * dispersionStrength * 100.0;
+                vec3 finalPosition = mix(targetPosition, dispersedPosition, dispersionStrength * 0.5);
+                
+                vec4 mvPosition = modelViewMatrix * vec4(finalPosition, 1.0);
+                gl_PointSize = 2.5 * (300.0 / -mvPosition.z);
+                gl_Position = projectionMatrix * mvPosition;
+            }
+        `;
+        
+        const fragmentShader = `
+            varying vec3 vColor;
+            
+            void main() {
+                vec2 center = gl_PointCoord - vec2(0.5);
+                float dist = length(center);
+                if (dist > 0.5) discard;
+                float alpha = 1.0 - smoothstep(0.3, 0.5, dist);
+                gl_FragColor = vec4(vColor, alpha);
+            }
+        `;
+
+        // Create particle system
+        debug('Creating particles...');
+        const geometry = new THREE.BufferGeometry();
+        
+        const positions = new Float32Array(PARTICLE_COUNT * 3);
+        const colors = new Float32Array(PARTICLE_COUNT * 3);
+        const randomPositions = new Float32Array(PARTICLE_COUNT * 3);
+        const targetA = new Float32Array(PARTICLE_COUNT * 3);
+        const targetB = new Float32Array(PARTICLE_COUNT * 3);
+        
+        // Initialize
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const i3 = i * 3;
+            
+            randomPositions[i3] = (Math.random() - 0.5) * 600;
+            randomPositions[i3 + 1] = (Math.random() - 0.5) * 600;
+            randomPositions[i3 + 2] = (Math.random() - 0.5) * 200;
+            
+            positions[i3] = randomPositions[i3];
+            positions[i3 + 1] = randomPositions[i3 + 1];
+            positions[i3 + 2] = randomPositions[i3 + 2];
+            
+            const isRed = Math.random() > 0.5;
+            colors[i3] = 1.0;
+            colors[i3 + 1] = isRed ? 0.0 : 0.41;
+            colors[i3 + 2] = isRed ? 0.0 : 0.71;
+        }
+        
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geometry.setAttribute('randomPosition', new THREE.BufferAttribute(randomPositions, 3));
+        geometry.setAttribute('targetA', new THREE.BufferAttribute(targetA, 3));
+        geometry.setAttribute('targetB', new THREE.BufferAttribute(targetB, 3));
+        
+        const material = new THREE.ShaderMaterial({
+            vertexShader: vertexShader,
+            fragmentShader: fragmentShader,
+            uniforms: {
+                pinchStrength: { value: 0.0 },
+                dispersionStrength: { value: 0.0 },
+                handCenter: { value: new THREE.Vector3(0, 0, 0) },
+                currentImage: { value: 0.0 }
+            },
+            transparent: true,
+            vertexColors: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+        
+        debug(`Particles created: ${PARTICLE_COUNT} ✓`);
+
+        // Create heart shapes as default
+        function createHeart(targetArray, scale = 8) {
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const i3 = i * 3;
+                const t = (i / PARTICLE_COUNT) * Math.PI * 2;
+                const x = 16 * Math.pow(Math.sin(t), 3);
+                const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                
+                targetArray[i3] = x * scale + (Math.random() - 0.5) * 5;
+                targetArray[i3 + 1] = y * scale + (Math.random() - 0.5) * 5;
+                targetArray[i3 + 2] = (Math.random() - 0.5) * 20;
+            }
+            geometry.attributes.targetA.needsUpdate = true;
+            geometry.attributes.targetB.needsUpdate = true;
+        }
+        
+        // Initialize with hearts
+        createHeart(targetA, 8);
+        createHeart(targetB, 10);
+        debug('Heart shapes created ✓');
+
+        // Hand tracking
+        let handDetected = false;
+        let indexTip = { x: 0, y: 0, z: 0 };
+        let thumbTip = { x: 0, y: 0, z: 0 };
+        
+        debug('Initializing hand tracking...');
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const index = landmarks[8];
+                const thumb = landmarks[4];
+                
+                indexTip = {
+                    x: (index.x - 0.5) * 600,
+                    y: -(index.y - 0.5) * 450,
+                    z: -index.z * 200
+                };
+                thumbTip = {
+                    x: (thumb.x - 0.5) * 600,
+                    y: -(thumb.y - 0.5) * 450,
+                    z: -thumb.z * 200
+                };
+                handDetected = true;
+            } else {
+                handDetected = false;
+            }
+        });
+        
+        const videoElement = document.getElementById('video');
+        const cameraUtil = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480
+        });
+        
+        cameraUtil.start()
+            .then(() => {
+                debug('Camera started ✓');
+                document.getElementById('loading').classList.add('hidden');
+            })
+            .catch(err => {
+                debug('Camera error: ' + err);
+                document.getElementById('loading').innerHTML = 'Camera access denied<br><small>Please allow camera</small>';
+            });
+
+        // Animation
+        let targetPinch = 0, currentPinch = 0;
+        let targetDisperse = 0, currentDisperse = 0;
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (handDetected) {
+                const dx = indexTip.x - thumbTip.x;
+                const dy = indexTip.y - thumbTip.y;
+                const dz = indexTip.z - thumbTip.z;
+                const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                
+                const normalized = Math.max(0, Math.min(1, (distance - 20) / 180));
+                targetPinch = 1.0 - normalized;
+                targetDisperse = normalized;
+                
+                material.uniforms.handCenter.value.set(
+                    (indexTip.x + thumbTip.x) / 2,
+                    (indexTip.y + thumbTip.y) / 2,
+                    (indexTip.z + thumbTip.z) / 2
+                );
+            } else {
+                targetPinch = 0;
+                targetDisperse = 0;
+            }
+            
+            currentPinch += (targetPinch - currentPinch) * 0.1;
+            currentDisperse += (targetDisperse - currentDisperse) * 0.1;
+            
+            material.uniforms.pinchStrength.value = currentPinch;
+            material.uniforms.dispersionStrength.value = currentDisperse;
+            
+            particles.rotation.y += 0.0005;
+            
+            renderer.render(scene, camera);
+        }
+        
+        animate();
+        debug('Animation started ✓');
+
+        // Keyboard controls
+        window.addEventListener('keypress', (e) => {
+            if (e.key === '1') material.uniforms.currentImage.value = 0.0;
+            if (e.key === '2') material.uniforms.currentImage.value = 1.0;
+        });
+
+        // Resize handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        debug('Ready! ✓');
+        
+        setTimeout(() => {
+            debugEl.classList.add('hidden');
+        }, 5000);
+    </script>
 </body>
 </html>
