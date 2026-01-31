@@ -1,0 +1,115 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+body {
+    font-family: 'Arial', sans-serif;
+    background: #000;
+    color: #fff;
+}
+
+#canvas-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+}
+
+/* Video preview */
+#video {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    width: 200px;
+    height: 150px;
+    border: 2px solid #ff69b4;
+    border-radius: 10px;
+    transform: scaleX(-1); /* Mirror the video */
+    z-index: 10;
+    background: #000;
+}
+
+/* Instructions panel */
+#instructions {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    color: #ff69b4;
+    font-size: 16px;
+    background: rgba(0, 0, 0, 0.8);
+    padding: 20px;
+    border-radius: 10px;
+    border: 1px solid #ff69b4;
+    z-index: 10;
+    max-width: 300px;
+    box-shadow: 0 0 20px rgba(255, 105, 180, 0.3);
+}
+
+#instructions strong {
+    color: #ff1493;
+    display: block;
+    margin-bottom: 5px;
+}
+
+#instructions small {
+    display: block;
+    margin-top: 10px;
+    color: #888;
+}
+
+/* Loading screen */
+#loading {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 100;
+    background: rgba(0, 0, 0, 0.9);
+    padding: 40px;
+    border-radius: 15px;
+    border: 2px solid #ff69b4;
+}
+
+#loading.hidden {
+    display: none;
+}
+
+.loading-text {
+    color: #ff69b4;
+    font-size: 24px;
+    margin-bottom: 20px;
+}
+
+.loading-spinner {
+    width: 50px;
+    height: 50px;
+    border: 5px solid rgba(255, 105, 180, 0.3);
+    border-top: 5px solid #ff69b4;
+    border-radius: 50%;
+    margin: 0 auto;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+    #video {
+        width: 120px;
+        height: 90px;
+        top: 10px;
+        right: 10px;
+    }
+    
+    #instructions {
+        font-size: 14px;
+        padding: 15px;
+        max-width: 200px;
+    }
+}
